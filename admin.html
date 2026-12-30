@@ -18,6 +18,8 @@ dialog{margin:auto;width:min(1000px,calc(100% - 20px));max-height:90vh;border:1p
 <h2>Products sold</h2><div class="scroll"><table id="products"></table></div>
 <h2>Customers</h2><div class="scroll"><table id="customers"></table></div>
 <h2>Orders</h2><div class="scroll"><table id="orders"></table></div>
+<h2>Add or hide products</h2><form class="card" id="addp"><div class="bar"><input id="p_name" placeholder="Product name" maxlength="60" required><select id="p_kind" aria-label="Category"><option>Water</option><option>Glucose drink</option><option>Cold coffee</option><option>Other</option></select><input type="file" id="p_img" accept="image/*" aria-label="Product photo" required><button>Add product</button> <span id="padded"></span></div></form><div class="scroll"><table id="plist"></table></div>
+<h2>Delete an order</h2><div class="card bar"><select id="dpick" aria-label="Order to delete" style="max-width:100%"></select><button id="del" style="background:#c62828;border-color:#c62828;color:#fff">Delete order</button></div>
 <h2>Invoices</h2><div class="card bar"><select id="pick" aria-label="Approved order"></select><input id="bgst" placeholder="Customer GSTIN (if any)" maxlength="15"><label><input type="checkbox" id="igst"> Customer outside Karnataka</label><button id="make">Preview invoice</button></div>
 <h2>Billing details</h2><form class="card" id="bill"><div class="bar">
 <select id="s_type" aria-label="GST registration type"><option value="">GST registration type…</option><option value="regular">GST registered (regular)</option><option value="composition">Composition scheme</option><option value="none">Not GST registered</option></select>
@@ -38,8 +40,9 @@ break;case"<bookViews":;case"<bookViews>":;case"</bookViews>":break;case"<workbo
 </script>
 <script>
 // paste the same Google Apps Script web app link used in index.html
-const API_URL='https://script.google.com/macros/s/AKfycbx1YkICe3efkQhGK03ccl3-TKLUIKWYDQUld73nIAbnYPOI-ioxnDjiLVDUf1jgTaQF/exec';
-const NAMES=['Tata Copper Water Plus 1 Litre','Tata Copper Water Plus Half Litre','Gluco+ Orangy Burst','Gluco+ Lemony Zing','Gluco+ Lychee Zap','Gluco+ Cola Twist','Cold Coffee Belgian Chocolate','Cold Coffee French Vanilla'];
+const API_URL='https://script.google.com/macros/s/AKfycbxOJtjisikLppAzL9WTkHIki2lYNhQe0K5nB9Krn7fdsgc8aStGJZORDCCUUKV0cpqX/exec';
+const BASE=['Tata Copper Water Plus 1 Litre','Tata Copper Water Plus Half Litre','Gluco+ Orangy Burst','Gluco+ Lemony Zing','Gluco+ Lychee Zap','Gluco+ Cola Twist','Cold Coffee Belgian Chocolate','Cold Coffee French Vanilla'];
+let NAMES=[...BASE],products=[];
 const $=i=>document.getElementById(i);let all=[],pass='',demo=false,sheets={};
 let price={},settings={},current='';
 // Builds the invoice object and its HTML. The same code runs in admin.html (sample) and Code.gs.
@@ -125,17 +128,19 @@ Orders:[['Date','Status','Customer','Place','Phone','Gmail','Delivery date','Not
 sheets.Orders[0].push('Invoice no');let row=1;for(const o of list)for(const x of items(o))sheets.Orders[row++].push(o.invoice?JSON.parse(o.invoice).number:'');
 const ok=all.filter(o=>o.status==='Confirmed').sort((a,b)=>b.time.localeCompare(a.time)),was=$('pick').value;
 $('pick').innerHTML=ok.length?ok.map(o=>`<option value="${esc(o.id)}">${esc(day(o.time)+' · '+o.name+(o.invoice?' · '+JSON.parse(o.invoice).number:''))}</option>`).join(''):'<option value="">No approved orders yet</option>';if(ok.some(o=>o.id===was))$('pick').value=was;
+const every=[...all].sort((a,b)=>b.time.localeCompare(a.time));
+$('dpick').innerHTML='<option value="">Choose an order…</option>'+every.map(o=>`<option value="${esc(o.id)}">${esc(day(o.time)+' · '+o.name+' · '+o.status+' · '+o.items.split('\n')[0])}</option>`).join('');
 $('customers').innerHTML=table(sheets.Customers);$('orders').innerHTML=table(sheets.Orders)}
 async function api(body){const r=await fetch(API_URL,{method:'POST',body:JSON.stringify({...body,password:pass})});const d=await r.json();if(d.error)throw new Error(d.error);return d}
 function usePrices(){price={};for(const[n,p]of Object.entries(settings.products||{}))if(+p.price>0)price[n]=+p.price}
 function fill(){for(const k of['type','gstin','name','address'])$('s_'+k).value=settings[k]||(k==='name'?'Shree Vinayaka Enterprises':k==='address'?'Byranahalli, Malur Taluk, Kolar District, Karnataka 563130':'');$('s_inclusive').checked=!!settings.inclusive;
 $('rates').innerHTML='<thead><tr><th>Product</th><th>Price of 1 piece ₹</th><th>HSN code</th><th>GST %</th></tr></thead><tbody>'+NAMES.map(n=>{const p=(settings.products||{})[n]||{};return`<tr><td>${esc(n)}</td>`+['price','hsn','gst'].map(k=>`<td><input data-n="${esc(n)}" data-k="${k}" value="${esc(p[k]??'')}" ${k==='hsn'?'':'type="number" min="0" step="0.01"'} aria-label="${k} of ${esc(n)}"></td>`).join('')+'</tr>'}).join('')+'</tbody>'}
-async function load(){const d=await api({action:'list'});all=d.orders;settings=d.settings||{};usePrices();fill()}
+async function load(){const d=await api({action:'list'});all=d.orders;settings=d.settings||{};products=d.products||[];listProducts();usePrices();fill()}
 function open_(){$('login').hidden=true;$('app').hidden=false;$('isdemo').hidden=!demo;render()}
 $('login').onsubmit=async e=>{e.preventDefault();if(!API_URL){$('msg').textContent='Paste your web app link into API_URL in admin.html first.';return}
 pass=$('pass').value;$('msg').textContent='Loading…';try{await load();demo=false;open_()}catch(x){$('msg').textContent=x.message==='Failed to fetch'?'Could not reach the server. Check the link and internet.':x.message}};
 $('demo').onclick=()=>{demo=true;const o=(n,p,ph,s,it,d)=>({time:new Date(Date.now()-d*864e5).toISOString(),id:'demo'+d,status:s,name:n,place:p,phone:ph,email:'',date:'-',note:'-',items:it});
-settings={};usePrices();fill();all=[o('Sample Stores','Malur','9000000001','Confirmed',NAMES[0]+' x 500\n'+NAMES[2]+' x 1000',0),o('Demo Caterers','Hosakote','9000000002','New',NAMES[1]+' x 1000',1),o('Sample Stores','Malur','9000000001','Confirmed',NAMES[2]+' x 200',3)];open_()};
+settings={};products=[];listProducts();usePrices();fill();all=[o('Sample Stores','Malur','9000000001','Confirmed',NAMES[0]+' x 500\n'+NAMES[2]+' x 1000',0),o('Demo Caterers','Hosakote','9000000002','New',NAMES[1]+' x 1000',1),o('Sample Stores','Malur','9000000001','Confirmed',NAMES[2]+' x 200',3)];open_()};
 $('refresh').onclick=async()=>{if(!demo)try{await load()}catch(x){alert(x.message)}render()};
 ['from','to','status'].forEach(i=>$(i).onchange=render);
 $('bill').onsubmit=async e=>{e.preventDefault();const s={type:$('s_type').value,gstin:$('s_gstin').value.trim().toUpperCase(),name:$('s_name').value.trim(),address:$('s_address').value.trim(),inclusive:$('s_inclusive').checked,products:{}};
@@ -147,6 +152,26 @@ if(!o.invoice&&!demo&&!confirm('Create the invoice for '+o.name+'? Its number an
 try{let v;if(demo){v=makeInvoice(o,settings,'SAMPLE-0001',day(Date.now()).split('-').reverse().join('-'),b,$('igst').checked);if(v.error)throw new Error(v.error)}
 else{v=(await api({action:'invoice',id:o.id,buyerGstin:b,igst:$('igst').checked})).invoice;await load();render()}
 current=o.id;$('frame').srcdoc=invoiceHtml(v);$('inv').showModal()}catch(x){alert(x.message)}};
+$('del').onclick=async()=>{const o=all.find(x=>x.id===$('dpick').value);if(!o){alert('Choose an order first.');return}
+if(o.invoice){alert('This order has an invoice, so it cannot be deleted.');return}
+if(!confirm('Delete the order of '+o.name+' permanently?\n\n'+o.items))return;
+try{if(demo)all=all.filter(x=>x!==o);else{await api({action:'delete',id:o.id});await load()}render()}catch(x){alert(x.message)}};
+function listProducts(){NAMES=[...BASE,...products.filter(p=>!BASE.includes(p.name)).map(p=>p.name)];
+$('plist').innerHTML='<thead><tr><th>Product</th><th>On website</th><th></th></tr></thead><tbody>'+NAMES.map(n=>{const p=products.find(x=>x.name===n)||{};return`<tr><td>${esc(n)}</td><td>${p.hidden?'Hidden':'Showing'}</td><td><button type="button" data-hide="${esc(n)}">${p.hidden?'Show':'Hide'}</button>${BASE.includes(n)?'':` <button type="button" data-remove="${esc(n)}">Remove</button>`}</td></tr>`}).join('')+'</tbody>'}
+async function change(body){if(demo){const p=products.find(x=>x.name===body.name);
+if(body.action==='addProduct'){if(NAMES.some(n=>n.toLowerCase()===body.name.toLowerCase()))throw new Error('A product with this name already exists.');products.push({name:body.name,kind:body.kind,img:body.img,hidden:false})}
+else if(body.action==='removeProduct')products=products.filter(x=>x!==p);else if(p)p.hidden=body.hidden;else products.push({name:body.name,hidden:body.hidden})}
+else products=(await api(body)).products;listProducts();fill();render()}
+// shrink the photo in the browser so it fits in one sheet cell
+async function photo(file){const url=URL.createObjectURL(file),im=new Image();im.src=url;try{await im.decode()}catch(x){throw new Error('This file is not a photo the browser can open. Use JPG or PNG.')}
+for(let h=600;h>=200;h-=80){const k=Math.min(1,h/im.height,h*.8/im.width),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const x=c.getContext('2d');x.drawImage(im,0,0,c.width,c.height);
+let d=c.toDataURL('image/webp',.85);if(!d.startsWith('data:image/webp')){x.globalCompositeOperation='destination-over';x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);d=c.toDataURL('image/jpeg',.82)}
+if(d.length<=45000){URL.revokeObjectURL(url);return d}}throw new Error('The photo is too detailed. Try a simpler one.')}
+$('addp').onsubmit=async e=>{e.preventDefault();const b=e.submitter||e.target.querySelector('button');b.disabled=true;$('padded').textContent='Adding…';
+try{const name=$('p_name').value.replace(/\s+/g,' ').trim();if(!name)throw new Error('Enter a product name.');await change({action:'addProduct',name:name,kind:$('p_kind').value,img:await photo($('p_img').files[0])});e.target.reset();$('padded').textContent=demo?'Added to this sample only.':'Added. Now set its price under Billing details.'}
+catch(x){$('padded').textContent=x.message}b.disabled=false};
+$('plist').onclick=async e=>{const d=e.target.dataset;try{if(d.hide){const p=products.find(x=>x.name===d.hide);await change({action:'hideProduct',name:d.hide,hidden:!(p&&p.hidden)})}
+else if(d.remove&&confirm('Remove '+d.remove+' from the website? Old orders are kept.'))await change({action:'removeProduct',name:d.remove})}catch(x){alert(x.message)}};
 $('print').onclick=()=>$('frame').contentWindow.print();
 $('mail').onclick=async()=>{if(demo){alert('Sample data: no email is sent.');return}try{await api({action:'email',id:current});alert('Invoice emailed.')}catch(x){alert(x.message)}};
 $('iclose').onclick=()=>$('inv').close();
